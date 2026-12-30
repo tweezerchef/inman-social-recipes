@@ -1,0 +1,9 @@
+{
+  "name": "inman-social-recipes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Recipes, food costing and inventory for Inman Social",
+  "scripts": { "dev": "node dev.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "pg": "^8.13.0" }
+}

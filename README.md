@@ -1,23 +1,29 @@
 # Inman Social Recipes
 
-A recipe, food cost and inventory app for a restaurant kitchen.
+Recipes, food costing, inventory and ordering for Inman Social in Cleveland, Tennessee.
 
-- Recipes and sub recipes, scaled by plates or batch size, with cost per plate and target food cost
-- Trim yields for produce, meat and seafood
-- Nutrition and allergens for each recipe, and a guest allergy check for dishes on the menu
-- Inventory counts by typing or voice, and an order sheet by supplier
+This repository holds the app only. Recipes, prices and inventory counts live in a private database and are never stored here.
+
+## Put it on Vercel
+
+1. In Vercel, choose **Add New, Project** and import this repository.
+2. Under **Environment Variables**, add `SETUP_CODE` with a private code of 8 or more characters. Deploy.
+3. In the project, open **Storage**, create a **Neon Postgres** database and connect it to the project. This adds `DATABASE_URL`.
+4. Redeploy, open the site and create the owner login with the setup code.
+5. Go to **Logins, Copy or load data** and load your Inman Social file.
+
+## Logins
+
+| Type | Can do |
+| --- | --- |
+| Owner | Everything, plus logins, restore points, unlocking closed inventories and emptying the trash |
+| Manager | Change recipes, prices and orders, count and close inventories |
+| Cook | Search and scale recipes. No prices |
+
+The server checks these limits on every request.
 
 ## Files
 
-| File | What it holds |
-|---|---|
-| `index.html` | The whole app |
-| `nutrition.json` | Nutrition per 100 g and allergens for each item |
-| `sizes.json` | Weights used to convert cups, ounces, grams and pieces |
-| `yields.json` | Trim yield percentages |
-
-## Running it
-
-The app runs as a Claude artifact and keeps its recipes, prices and counts in that artifact's private database. None of that data is in this repository. Opened on its own, the page shows "Your kitchen didn't load".
-
-Nutrition figures are estimates, mostly from the USDA Standard Reference (release 28). Allergens are not confirmed against product labels. Do not rely on them alone for a guest with an allergy.
+- `public/` the app. `web.js` handles sign-in and live data
+- `api/index.js` the server
+- `dev.js` runs it on your own computer: `DATABASE_URL=... SETUP_CODE=... npm run dev`
