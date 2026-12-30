@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useEffectEvent, useState } from "react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/shared/lists";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatAmount, formatCount } from "@/domain/format";
@@ -17,33 +18,52 @@ import { useKitchenAction } from "@/hooks/use-kitchen-action";
 import { recordStock, undoRecordStock } from "../count-actions";
 
 interface GuidedCountProps {
-  /** Items that weren't counted when this started, in the order they are walked through. */
+  /** Every product, in the order they are walked through. */
   products: Product[];
+  /** What the open inventory has saved so far, by product id. Stays up to date. */
+  countedAmounts: Record<string, number>;
+}
+
+/** Walks through the items that are left to count. */
+export function GuidedCount({ products, countedAmounts }: GuidedCountProps) {
+  // Decided once. If items dropped out as they were counted, "Item 5 of 40" and the Back
+  // button would stop making sense.
+  const [itemsToCount] = useState(() =>
+    products.filter(({ id }) => countedAmounts[id] === undefined),
+  );
+  return itemsToCount.length > 0 ? (
+    <CountOneByOne products={itemsToCount} countedAmounts={countedAmounts} />
+  ) : (
+    <Note>Everything is counted. Close the inventory to lock it in.</Note>
+  );
 }
 
 /** Counts one item at a time, by typing or by voice, moving on after each amount. */
-export function GuidedCount({ products: initialProducts }: GuidedCountProps) {
+function CountOneByOne({ products, countedAmounts }: GuidedCountProps) {
   const router = useRouter();
-  const { run } = useKitchenAction();
-  const { isListening, toggleMicrophone } = useVoice();
+  const { run, isPending: isSaving } = useKitchenAction();
+  const { isListening, isRunningCommand, toggleMicrophone } = useVoice();
 
-  // Saving a count shortens the list from the server. This one stays put, so "Item 5 of 40"
-  // and the Back button keep working.
-  const [products] = useState(initialProducts);
   const [index, setIndex] = useState(0);
-  const [amounts, setAmounts] = useState<Record<string, number>>({});
   const [text, setText] = useState("");
+  const [isFinished, setIsFinished] = useState(false);
   const product = products[index];
-  const savedCount = Object.keys(amounts).length;
 
-  const finish = () => {
+  // Amounts save in the background, so the last ones may still be on their way.
+  const isReadyToLeave = isFinished && !isSaving && !isRunningCommand;
+  const leave = useEffectEvent(() => {
+    const savedCount = products.filter(({ id }) => countedAmounts[id] !== undefined).length;
     toast(`Count finished, ${formatCount(savedCount, "item")} saved`);
     router.push("/inventory");
-  };
+  });
+  useEffect(() => {
+    if (isReadyToLeave) leave();
+  }, [isReadyToLeave]);
+
   const move = (step: "next" | "previous" | "finish") => {
     setText("");
     const nextIndex = step === "next" ? index + 1 : index - 1;
-    if (step === "finish" || nextIndex >= products.length) finish();
+    if (step === "finish" || nextIndex >= products.length) setIsFinished(true);
     else setIndex(Math.max(0, nextIndex));
   };
   useVoicePage({ countingProductId: product.id, moveGuidedCount: move });
@@ -62,12 +82,11 @@ export function GuidedCount({ products: initialProducts }: GuidedCountProps) {
     }
     run(() => recordStock(product.id, quantity), {
       undo: ({ previous }) => undoRecordStock(product.id, previous),
-      onSuccess: () => setAmounts((current) => ({ ...current, [product.id]: quantity })),
     });
     move("next");
   };
 
-  const counted = amounts[product.id];
+  const counted = countedAmounts[product.id];
   const packSize = findCostingOffer(product)?.stockUnitsPerPack;
   return (
     <section
@@ -103,7 +122,7 @@ export function GuidedCount({ products: initialProducts }: GuidedCountProps) {
           className="text-base font-semibold"
         />
         {unitLabel(product.stockUnit)}
-        <Button>Save</Button>
+        <Button disabled={isFinished}>{isFinished ? "Saving…" : "Save"}</Button>
       </form>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={index === 0} onClick={() => move("previous")}>

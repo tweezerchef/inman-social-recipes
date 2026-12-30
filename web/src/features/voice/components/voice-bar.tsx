@@ -16,7 +16,7 @@ export function VoiceBar() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void runCommand(command);
+    runCommand(command);
     setCommand("");
   };
 
@@ -43,12 +43,12 @@ export function VoiceBar() {
             <Button
               key={option.productId}
               size="sm"
-              onClick={() => void answerQuestion(option.productId)}
+              onClick={() => answerQuestion(option.productId)}
             >
               {option.name}
             </Button>
           ))}
-          <Button size="sm" variant="secondary" onClick={() => void answerQuestion(null)}>
+          <Button size="sm" variant="secondary" onClick={() => answerQuestion(null)}>
             {hasSeveralOptions ? "None of these" : "No"}
           </Button>
           {questionsAfterThis > 0 && (

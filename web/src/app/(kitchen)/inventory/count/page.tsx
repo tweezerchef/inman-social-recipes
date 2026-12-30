@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { Note } from "@/components/shared/lists";
 import { BackLink } from "@/components/shared/page-header";
 import { groupByCategory, sortByName } from "@/domain/products";
 import { GuidedCount } from "@/features/inventory/components/guided-count";
@@ -18,22 +17,20 @@ export default async function CountPage() {
   if (!openCount) redirect("/inventory?new=count");
 
   const { products } = await getKitchen();
-  const countedIds = new Set(
-    (await fetchCountLines(db, openCount.id)).map((line) => line.productId),
-  );
   // Walking through by category matches how a walk-in or dry store is laid out.
-  const uncounted = groupByCategory(sortByName(Object.values(products)))
-    .flatMap((group) => group.items)
-    .filter((product) => !countedIds.has(product.id));
+  const productsInWalkingOrder = groupByCategory(sortByName(Object.values(products))).flatMap(
+    (group) => group.items,
+  );
+  const countedAmounts = Object.fromEntries(
+    (await fetchCountLines(db, openCount.id)).flatMap(({ productId, quantity }) =>
+      quantity === null ? [] : [[productId, quantity]],
+    ),
+  );
 
   return (
     <>
       <BackLink href="/inventory">Inventory</BackLink>
-      {uncounted.length > 0 ? (
-        <GuidedCount products={uncounted} />
-      ) : (
-        <Note>Everything is counted. Close the inventory to lock it in.</Note>
-      )}
+      <GuidedCount products={productsInWalkingOrder} countedAmounts={countedAmounts} />
     </>
   );
 }

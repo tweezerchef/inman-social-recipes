@@ -16,6 +16,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from "react";
 import { toast } from "sonner";
 
@@ -44,6 +45,8 @@ export interface VoicePage {
 interface VoiceControls {
   isOpen: boolean;
   isListening: boolean;
+  /** True until a command is done and the page shows what it changed. */
+  isRunningCommand: boolean;
   message: string;
   /** The question waiting for an answer, and how many follow it. */
   question: VoiceQuestion | null;
@@ -51,8 +54,8 @@ interface VoiceControls {
   open: () => void;
   close: () => void;
   toggleMicrophone: () => void;
-  runCommand: (transcript: string) => Promise<void>;
-  answerQuestion: (productId: string | null) => Promise<void>;
+  runCommand: (transcript: string) => void;
+  answerQuestion: (productId: string | null) => void;
   registerPage: (page: VoicePage) => () => void;
 }
 
@@ -84,6 +87,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
   const [message, setMessage] = useState(FIRST_MESSAGE);
   const [questions, setQuestions] = useState<VoiceQuestion[]>([]);
+  // Pending until the page shows what a command saved, not only until the answer is back.
+  const [isRunningCommand, startCommand] = useTransition();
   const question = questions[0] ?? null;
 
   const describeContext = (): SpokenContext => ({
@@ -115,7 +120,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const { savedStock, pageIntents, navigateTo } = response;
     if (savedStock.length > 0) {
       rememberUndo(() => {
-        for (const { productId, previous } of savedStock) void undoRecordStock(productId, previous);
+        startCommand(async () => {
+          for (const { productId, previous } of savedStock) {
+            await undoRecordStock(productId, previous);
+          }
+        });
       });
       // A count for the item on screen moves on to the next one by itself.
       if (savedStock.some(({ productId }) => productId === pageRef.current.countingProductId)) {
@@ -129,22 +138,24 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (navigateTo) router.push(navigateTo);
   };
 
-  const runCommand = async (transcript: string) => {
+  const runCommand = (transcript: string) => {
     const heard = transcript.trim();
     if (!heard) return;
     setMessage(`“${heard}”…`);
-    try {
-      const response = await runVoiceCommand(heard, describeContext());
-      // Saying "yes" or "no" answers one question and leaves the rest waiting.
-      const wasAnswer = question !== null && response.questions.length === 0;
-      handleResponse(heard, response, wasAnswer ? questions.slice(1) : []);
-    } catch (error) {
-      console.error("Voice command failed", error);
-      setMessage("That didn’t go through. Check your connection and try again.");
-    }
+    startCommand(async () => {
+      try {
+        const response = await runVoiceCommand(heard, describeContext());
+        // Saying "yes" or "no" answers one question and leaves the rest waiting.
+        const wasAnswer = question !== null && response.questions.length === 0;
+        handleResponse(heard, response, wasAnswer ? questions.slice(1) : []);
+      } catch (error) {
+        console.error("Voice command failed", error);
+        setMessage("That didn’t go through. Check your connection and try again.");
+      }
+    });
   };
 
-  const answerQuestion = async (productId: string | null) => {
+  const answerQuestion = (productId: string | null) => {
     if (!question) return;
     const remaining = questions.slice(1);
     if (productId === null) {
@@ -152,18 +163,20 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setMessage("Not counted");
       return;
     }
-    try {
-      const response = await answerVoiceQuestion(question, productId, describeContext());
-      handleResponse("", response, remaining);
-    } catch (error) {
-      console.error("Voice answer failed", error);
-      toast.error("That didn’t save. Check your connection and try again.");
-    }
+    startCommand(async () => {
+      try {
+        const response = await answerVoiceQuestion(question, productId, describeContext());
+        handleResponse("", response, remaining);
+      } catch (error) {
+        console.error("Voice answer failed", error);
+        toast.error("That didn’t save. Check your connection and try again.");
+      }
+    });
   };
 
   const { isListening, start, stop } = useSpeechRecognition({
     onPartial: setMessage,
-    onPhrase: (transcript) => void runCommand(transcript),
+    onPhrase: runCommand,
     onUnavailable: () => setMessage(MICROPHONE_UNAVAILABLE),
   });
 
@@ -178,6 +191,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const controls: VoiceControls = {
     isOpen,
     isListening,
+    isRunningCommand,
     message: isListening && message === FIRST_MESSAGE ? "Listening…" : message,
     question,
     questionsAfterThis: Math.max(0, questions.length - 1),

@@ -1,29 +1,18 @@
 "use client";
 
 import { Command as CommandPrimitive } from "cmdk";
-import { type ReactNode, useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
-import { formatMoney, formatNumber, formatPartialMoney } from "@/domain/format";
-import {
-  type IngredientMatch,
-  parseIngredientText,
-  searchIngredients,
-  searchTrimmedProducts,
-} from "@/domain/ingredient-search";
-import { findCostingOffer, supplierLabel } from "@/domain/products";
-import { costPerServing } from "@/domain/recipe-costing";
-import { priceAfterTrim } from "@/domain/trim-yields";
-import type { Kitchen, Product, TrimYieldChoice } from "@/domain/types";
-import { unitLabel } from "@/domain/units";
+import { parseIngredientText } from "@/domain/ingredient-search";
+import type { Kitchen } from "@/domain/types";
 
-/** What someone chose from the list under the ingredient box. */
-export type IngredientChoice =
-  | { type: "match"; item: IngredientMatch["item"]; trimYield: TrimYieldChoice | null }
-  | { type: "unpriced"; name: string }
-  | { type: "newProduct"; name: string }
-  | { type: "newSubRecipe"; name: string };
+import {
+  type IngredientChoice,
+  type IngredientOption,
+  listIngredientOptions,
+} from "../../ingredient-options";
 
 interface IngredientComboboxProps {
   kitchen: Kitchen;
@@ -37,6 +26,12 @@ interface IngredientComboboxProps {
   /** Called when the person moves on without choosing anything. */
   onLeave: () => void;
 }
+
+/**
+ * Whether Enter may link a close match. The first one is highlighted without anyone picking
+ * it, so Enter asks about it, and only a second Enter or the arrow keys count as a yes.
+ */
+type Confirmation = "needed" | "asked" | "given";
 
 /**
  * The box where an ingredient is typed. It understands "2 cups flour", and lists matching
@@ -53,12 +48,45 @@ export function IngredientCombobox({
   onLeave,
 }: IngredientComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [highlightedId, setHighlightedId] = useState("");
+  const [confirmation, setConfirmation] = useState<Confirmation>("needed");
+
   const { name } = parseIngredientText(text);
   const showsList = isOpen && name !== "";
+  const options = showsList ? listIngredientOptions(kitchen, name, recipeId) : [];
+  const highlighted = options.find(({ id }) => id === highlightedId);
 
   const choose = (choice: IngredientChoice) => {
     setIsOpen(false);
     onChoose(choice);
+  };
+
+  const pressEnter = (event: KeyboardEvent) => {
+    // Without this, the list would link the highlighted match without asking.
+    event.preventDefault();
+    // Holding the key down repeats it, and that isn't a second yes.
+    if (event.repeat || !highlighted) return;
+    if (highlighted.question && confirmation === "needed") setConfirmation("asked");
+    else choose(highlighted.choice);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (!showsList || event.nativeEvent.isComposing) return;
+    switch (event.key) {
+      case "Enter":
+        pressEnter(event);
+        break;
+      case "ArrowUp":
+      case "ArrowDown":
+        setConfirmation("given");
+        break;
+      case "Escape":
+        // Closes the list only, not the dialog the form may be in.
+        event.preventDefault();
+        event.stopPropagation();
+        setIsOpen(false);
+        break;
+    }
   };
 
   return (
@@ -67,20 +95,19 @@ export function IngredientCombobox({
       label="Ingredient"
       shouldFilter={false}
       loop
+      // A mouse resting on the list must not change what Enter says yes to.
+      disablePointerSelection
+      value={highlightedId}
+      onValueChange={setHighlightedId}
+      onKeyDown={handleKeyDown}
       className="relative h-auto overflow-visible bg-transparent"
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !showsList) return;
-        // Closes the list only, not the dialog the form may be in.
-        event.preventDefault();
-        event.stopPropagation();
-        setIsOpen(false);
-      }}
     >
       <CommandPrimitive.Input
         asChild
         value={text}
         onValueChange={(value) => {
           setIsOpen(true);
+          setConfirmation("needed");
           onTextChange(value);
         }}
       >
@@ -98,103 +125,41 @@ export function IngredientCombobox({
         />
       </CommandPrimitive.Input>
       {showsList && (
-        <CommandList
+        <div
           // Keeps focus in the box, so the list doesn't close before the tap counts.
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute top-full z-20 mt-1 max-h-72 w-full rounded-lg border bg-popover shadow-lg"
+          className="absolute top-full z-20 mt-1 w-full overflow-hidden rounded-lg border bg-popover shadow-lg"
         >
-          <MatchingIngredients
-            kitchen={kitchen}
-            recipeId={recipeId}
-            name={name}
-            onChoose={choose}
-          />
-        </CommandList>
+          {confirmation === "asked" && highlighted?.question && (
+            <p role="alert" className="border-b px-3 py-2 text-sm font-semibold">
+              {highlighted.question}{" "}
+              <span className="font-normal">Press Enter again for yes, or tap another.</span>
+            </p>
+          )}
+          <CommandList className="max-h-72">
+            {options.map((option) => (
+              <OptionItem key={option.id} option={option} onSelect={() => choose(option.choice)} />
+            ))}
+          </CommandList>
+        </div>
       )}
     </Command>
   );
 }
 
-function MatchingIngredients({
-  kitchen,
-  recipeId,
-  name,
-  onChoose,
-}: {
-  kitchen: Kitchen;
-  recipeId: string | null;
-  name: string;
-  onChoose: (choice: IngredientChoice) => void;
-}) {
-  const cuts = searchTrimmedProducts(kitchen, name);
-  const matches = searchIngredients(kitchen, name, recipeId);
-  const hasSubRecipe = matches.some(({ item }) => item.type === "subRecipe");
-
-  return (
-    <>
-      {cuts.map(({ product, trimYield }) => (
-        <Option
-          key={`${product.id} ${trimYield.id}`}
-          value={`${product.id} ${trimYield.id}`}
-          title={trimYield.name}
-          detail={`${product.name}, ${trimmedPriceText(product, trimYield.percent)}`}
-          aside={`${formatNumber(trimYield.percent)}%`}
-          onSelect={() =>
-            onChoose({
-              type: "match",
-              item: { type: "product", productId: product.id },
-              trimYield: { type: "standard", trimYieldId: trimYield.id },
-            })
-          }
-        />
-      ))}
-      {matches.map(({ item, name: matchName }) => {
-        const id = item.type === "product" ? item.productId : item.recipeId;
-        return (
-          <Option
-            key={id}
-            value={id}
-            title={matchName}
-            detail={ingredientPriceText(kitchen, item)}
-            onSelect={() => onChoose({ type: "match", item, trimYield: null })}
-          />
-        );
-      })}
-      <Option
-        value="new product"
-        title={`+ Add “${name}” as a new ingredient`}
-        detail="Set its price per pound, each, volume or case"
-        onSelect={() => onChoose({ type: "newProduct", name })}
-      />
-      <Option
-        value="unpriced"
-        title={`Use “${name}” without a price`}
-        detail="For things like water"
-        onSelect={() => onChoose({ type: "unpriced", name })}
-      />
-      {!hasSubRecipe && (
-        <Option
-          value="new sub recipe"
-          title={`+ Make “${name}” a new sub recipe`}
-          detail="Build it now, then come back here"
-          onSelect={() => onChoose({ type: "newSubRecipe", name })}
-        />
-      )}
-    </>
-  );
-}
-
-interface OptionProps {
-  value: string;
-  title: string;
-  detail: string;
-  aside?: ReactNode;
+interface OptionItemProps {
+  option: IngredientOption;
   onSelect: () => void;
 }
 
-function Option({ value, title, detail, aside, onSelect }: OptionProps) {
+function OptionItem({ option, onSelect }: OptionItemProps) {
+  const { id, title, detail, aside } = option;
   return (
-    <CommandItem value={value} onSelect={onSelect} className="justify-between rounded-none px-3">
+    <CommandItem
+      value={id}
+      onSelect={onSelect}
+      className="justify-between rounded-none px-3 hover:bg-muted"
+    >
       <span>
         {title}
         <span className="block text-xs text-muted-foreground">{detail}</span>
@@ -202,26 +167,4 @@ function Option({ value, title, detail, aside, onSelect }: OptionProps) {
       {aside && <span className="font-semibold tabular-nums">{aside}</span>}
     </CommandItem>
   );
-}
-
-/** "Harbor Foodservice, $3.96 / lb" or "Sub recipe, $2.73 / qt" */
-export function ingredientPriceText(kitchen: Kitchen, item: IngredientMatch["item"]): string {
-  if (item.type === "subRecipe") {
-    const recipe = kitchen.recipes[item.recipeId];
-    if (!recipe) return "";
-    const { total, missingPriceCount } = costPerServing(kitchen, recipe);
-    const price = formatPartialMoney(total, missingPriceCount);
-    return `Sub recipe, ${price} / ${unitLabel(recipe.batchUnit)}`;
-  }
-  const product = kitchen.products[item.productId];
-  const offer = product && findCostingOffer(product);
-  if (!offer) return "No price yet";
-  const price = formatMoney(offer.pricePerStockUnit);
-  return `${supplierLabel(offer)}, ${price} / ${unitLabel(product.stockUnit)}`;
-}
-
-function trimmedPriceText(product: Product, percent: number): string {
-  const price = priceAfterTrim(product, percent);
-  if (price === null) return "no price yet";
-  return `${formatMoney(price)} / ${unitLabel(product.stockUnit)} after trim`;
 }

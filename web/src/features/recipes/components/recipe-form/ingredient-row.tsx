@@ -29,14 +29,11 @@ import type { IngredientItem, Kitchen, Product, TrimYieldChoice } from "@/domain
 import { convertQuantity, type Unit, unitLabel } from "@/domain/units";
 import { cn } from "@/lib/utils";
 
+import { type IngredientChoice, ingredientPriceText } from "../../ingredient-options";
 import { useKitchenCatalog } from "../../kitchen-catalog";
 import type { IngredientDraft } from "../../recipe-draft";
 import { TrimYieldDialog } from "../trim-yield-dialog";
-import {
-  type IngredientChoice,
-  IngredientCombobox,
-  ingredientPriceText,
-} from "./ingredient-combobox";
+import { IngredientCombobox } from "./ingredient-combobox";
 import { IngredientPriceDialog } from "./ingredient-price-dialog";
 
 interface IngredientRowProps {

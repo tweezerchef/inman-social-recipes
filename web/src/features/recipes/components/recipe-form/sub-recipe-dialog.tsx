@@ -17,8 +17,8 @@ import { canUseAsSubRecipe } from "@/domain/recipes";
 import { matchesSearch } from "@/domain/text";
 import type { Recipe } from "@/domain/types";
 
+import { ingredientPriceText } from "../../ingredient-options";
 import { useKitchenCatalog } from "../../kitchen-catalog";
-import { ingredientPriceText } from "./ingredient-combobox";
 
 interface SubRecipeDialogProps {
   recipeId: string | null;
