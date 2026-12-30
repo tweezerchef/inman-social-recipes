@@ -25,7 +25,7 @@ A restaurant kitchen, mostly on phones. Managers cost recipes, count inventory a
 1. **Never guess a match.** An ingredient links by itself only when the name is exact and matches one item. Anything close is asked about. Basil is not basil oil.
 2. **Costs use the cheapest approved supplier.** If none is approved, the cheapest price is used and the order sheet marks it "Not approved". The order total and the copied order include approved suppliers only.
 3. **Recipe amounts are after trimming.** The yield % works out how much to buy: 1 lb needed at a 50% yield means buying 2 lb.
-4. **Missing prices are never hidden.** A cost with a missing price shows a "+", because the real cost is higher.
+4. **Missing prices are never hidden.** A cost with a missing price shows a "+", because the real cost is higher. Recipes shows a **Needs prices** button that lists every ingredient not matched to inventory. Each answer fixes every recipe that uses that name.
 5. **Closed inventories are locked.** They keep the counts and prices from the day they closed. New prices never change them. Only the owner should unlock one, or give permission to. On the website the server enforces this. In the Claude version the app doesn't check who is asking, so whoever makes a change has to respect it.
 6. **House-made prep is counted, never ordered.**
 7. **Only one inventory is open at a time**, and no two share a date (canceled ones don't count).
