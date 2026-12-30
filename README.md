@@ -12,6 +12,7 @@ A recipe, food cost and inventory app for a restaurant kitchen.
 | File | What it holds |
 |---|---|
 | `index.html` | The whole app |
+| `SPEC.md` | How the app works and the rules it must follow. Read it before changing anything |
 | `nutrition.json` | Nutrition per 100 g and allergens for each item |
 | `sizes.json` | Weights used to convert cups, ounces, grams and pieces |
 | `yields.json` | Trim yield percentages |
