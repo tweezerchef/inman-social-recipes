@@ -36,6 +36,10 @@ A restaurant kitchen, mostly on phones. Managers cost recipes, count inventory a
 
 By default, the app flags a price change of 5% or more, or 2% on expensive items. Expensive means a pack costing $100 or more, or meat or seafood at $10 a pound or more. The owner can change these limits.
 
+## Invoice prices
+
+Each morning, new supplier invoices are read and price changes are locked into `prices/updates.json`. The website opens them and changes a price only when the item, supplier, item number and pack size all match, the invoice is newer, and the price moved 40% or less. Anything else is skipped and listed under **Logins, Who changed what**. It can never change recipes, inventories or logins.
+
 ## Look and feel
 
 Light theme, simple iPhone style, small type, uncluttered. Both US and metric units work.

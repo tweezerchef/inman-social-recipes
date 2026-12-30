@@ -3,6 +3,7 @@ const { Pool } = require('pg');
 const crypto = require('crypto');
 const { promisify } = require('util');
 const scrypt = promisify(crypto.scrypt);
+const prices = require('./_prices.js');
 
 const COLLS = ['recipes', 'products', 'order', 'settings', 'counts', 'trash', 'backups', 'backupdata'];
 const DAY = 864e5, TRASH_DAYS = 90, BACKUP_DAYS = 30, SESSION_DAYS = 30;
@@ -27,7 +28,7 @@ async function init() {
       create table if not exists users(id text primary key, name text not null, login text not null unique, hash text not null, role text not null, active boolean not null default true, created timestamptz not null default now(), last_seen timestamptz);
       create table if not exists sessions(token text primary key, user_id text not null references users(id) on delete cascade, expires timestamptz not null);
       create table if not exists attempts(key text primary key, n int not null, until timestamptz not null);
-      create table if not exists log(n bigserial primary key, at timestamptz not null default now(), who text not null, op text not null, path text not null, label text not null default '')`);
+      create table if not exists log(n bigserial primary key, at timestamptz not null default now(), who text not null, op text not null, path text not null, label text not null default '');${prices.SQL}`);
     await c.query('commit');
   } catch (e) { await c.query('rollback').catch(() => {}); throw e } finally { c.release() }
 }
@@ -189,6 +190,9 @@ const API = {
       await sql('insert into log(who,op,path,label) values($1,$2,\'login\',$3)', [u.name, did, x.name]); return {};
     });
   },
+  // open to anyone on purpose: the key only locks things, and the status is two counts
+  'GET pricekey': async () => ({ key: (await prices.key(q)).pub }),
+  async 'GET pricestatus'(req, u, b, res, p) { const [r] = await q('select applied,skipped,ok from pricebatch where id=$1', [String(p.get('id'))]); return r ? { done: true, ...r } : { done: false } },
   async 'GET log'(req, u) { need(u, 'owner'); await q('delete from log where at<now()-interval \'180 days\''); return { log: await q('select at,who,op,path,label from log order by n desc limit 200') } },
 };
 
@@ -205,7 +209,7 @@ module.exports = async (req, res) => {
       // only this site's own pages may send changes
       const o = req.headers.origin; if (!/^application\/json/.test(req.headers['content-type'] || '') || (o && new URL(o).host !== (req.headers['x-forwarded-host'] || req.headers.host))) throw new Err(403, 'Blocked.');
     }
-    ready ??= init().catch(e => { ready = null; throw e }); await ready;
+    ready ??= init().then(() => prices.run(q, tx).catch(e => console.error('price updates', e))).catch(e => { ready = null; throw e }); await ready;
     let b = {}; if (req.method === 'POST') { try { b = await body(req) } catch (e) { throw e instanceof Err ? e : new Err(400, 'Bad request.') } if (!obj(b)) throw new Err(400, 'Bad request.') }
     send(200, await API[key](req, await whoami(req), b, res, url.searchParams));
   } catch (e) { if (!(e instanceof Err)) console.error(e); send(e instanceof Err ? e.status : 500, { error: e instanceof Err ? e.message : 'Something went wrong on the server. Try again.' }) }
