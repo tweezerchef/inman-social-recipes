@@ -27,3 +27,4 @@ The server checks these limits on every request.
 - `public/` the app. `web.js` handles sign-in and live data
 - `api/index.js` the server
 - `dev.js` runs it on your own computer: `DATABASE_URL=... SETUP_CODE=... npm run dev`
+- `SPEC.md` how the app works, in plain English. Read it before changing anything
